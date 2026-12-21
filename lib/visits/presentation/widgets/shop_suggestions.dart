@@ -1,0 +1,47 @@
+import 'package:flutter/material.dart';
+
+/// Up to five earlier shop names that contain [query], ignoring case and duplicates.
+class ShopSuggestions extends StatelessWidget {
+  const ShopSuggestions({
+    super.key,
+    required this.names,
+    required this.query,
+    required this.onSelected,
+  });
+
+  final List<String> names;
+  final String query;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final search = query.trim().toLowerCase();
+    if (search.isEmpty) return const SizedBox.shrink();
+    final seen = <String>{};
+    final matches = names
+        .where((name) {
+          final normalized = name.trim().toLowerCase();
+          return normalized.contains(search) && seen.add(normalized);
+        })
+        .take(5)
+        .toList();
+    if (matches.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          'Previously visited shops',
+          style: Theme.of(context).textTheme.labelLarge,
+        ),
+        for (final name in matches)
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.storefront_outlined),
+            title: Text(name),
+            onTap: () => onSelected(name),
+          ),
+      ],
+    );
+  }
+}

@@ -25,6 +25,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      # Generates web/sqflite_sw.js and web/sqlite3.wasm matching the locked package version.
+      - run: dart run sqflite_common_ffi_web:setup
       - run: flutter analyze
       - run: flutter test
       - run: node test/web_service_worker_test.js

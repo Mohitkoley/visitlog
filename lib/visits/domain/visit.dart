@@ -1,3 +1,5 @@
+const visitOutcomes = ['Visited', 'Follow-up needed', 'Shop closed'];
+
 class Visit {
   const Visit({
     required this.id,

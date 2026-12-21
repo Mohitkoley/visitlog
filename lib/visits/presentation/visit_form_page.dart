@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/visits_controller.dart';
 import '../domain/visit.dart';
+import 'widgets/shop_suggestions.dart';
 import 'widgets/visit_guide.dart';
+
+const _here = kIsWeb ? 'in this browser' : 'on this phone';
 
 class VisitFormPage extends ConsumerStatefulWidget {
   const VisitFormPage({super.key, this.visit, this.guide});
@@ -25,13 +28,15 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
   bool _selectedSuggestion = false;
   late final Future<List<String>> _shopNames;
 
+  bool get _editing => widget.visit != null;
+
   @override
   void initState() {
     super.initState();
     _shop.text = widget.visit?.shop ?? '';
     _note.text = widget.visit?.note ?? '';
     _outcome = widget.visit?.outcome;
-    _selectedSuggestion = widget.visit != null;
+    _selectedSuggestion = _editing;
     _shopNames = ref.read(visitRepositoryProvider).shopNames();
   }
 
@@ -51,11 +56,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Discard this visit?'),
-        content: const Text(
-          kIsWeb
-              ? 'Your changes have not been saved in this browser.'
-              : 'Your changes have not been saved on this phone.',
-        ),
+        content: const Text('Your changes have not been saved $_here.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -81,7 +82,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate() || _saving) return;
-    if (widget.visit != null && !_hasChanges) {
+    if (_editing && !_hasChanges) {
       Navigator.pop(context);
       return;
     }
@@ -95,11 +96,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              kIsWeb
-                  ? 'Could not save in this browser. Please try again.'
-                  : 'Could not save on this phone. Please try again.',
-            ),
+            content: Text('Could not save $_here. Please try again.'),
           ),
         );
       }
@@ -107,6 +104,14 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  void _selectSuggestion(String name) => setState(() {
+    _shop.value = TextEditingValue(
+      text: name,
+      selection: TextSelection.collapsed(offset: name.length),
+    );
+    _selectedSuggestion = true;
+  });
 
   Widget _step(
     GlobalKey? key,
@@ -119,6 +124,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Keeps the auto-disposed controller alive while the form is open, so a save can finish.
     ref.watch(visitsProvider);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -134,7 +140,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
             onPressed: _saving ? null : _leave,
             icon: const BackButtonIcon(),
           ),
-          title: Text(widget.visit == null ? 'Log a visit' : 'Edit visit'),
+          title: Text(_editing ? 'Edit visit' : 'Log a visit'),
         ),
         body: SafeArea(
           child: Align(
@@ -149,18 +155,14 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        widget.visit == null
-                            ? 'Add shop details'
-                            : 'Edit shop details',
+                        _editing ? 'Edit shop details' : 'Add shop details',
                         style: text.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        kIsWeb
-                            ? 'Saved in this browser, even without a signal.'
-                            : 'Saved on your phone, even without a signal.',
+                        'Saved $_here, even without a signal.',
                         style: text.bodyLarge?.copyWith(
                           color: colors.onSurfaceVariant,
                         ),
@@ -189,55 +191,14 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                       ),
                       FutureBuilder<List<String>>(
                         future: _shopNames,
-                        builder: (context, snapshot) {
-                          final query = _shop.text.trim().toLowerCase();
-                          if (_saving ||
-                              _selectedSuggestion ||
-                              query.isEmpty ||
-                              !snapshot.hasData) {
-                            return const SizedBox.shrink();
-                          }
-                          final seen = <String>{};
-                          final suggestions = snapshot.data!
-                              .where((name) {
-                                final normalized = name.trim().toLowerCase();
-                                return normalized.contains(query) &&
-                                    seen.add(normalized);
-                              })
-                              .take(5)
-                              .toList();
-                          if (suggestions.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 8),
-                              Text(
-                                'Previously visited shops',
-                                style: text.labelLarge,
+                        builder: (context, snapshot) =>
+                            _saving || _selectedSuggestion || !snapshot.hasData
+                            ? const SizedBox.shrink()
+                            : ShopSuggestions(
+                                names: snapshot.data!,
+                                query: _shop.text,
+                                onSelected: _selectSuggestion,
                               ),
-                              ...suggestions.map(
-                                (name) => ListTile(
-                                  dense: true,
-                                  leading: const Icon(
-                                    Icons.storefront_outlined,
-                                  ),
-                                  title: Text(name),
-                                  onTap: () => setState(() {
-                                    _shop.value = TextEditingValue(
-                                      text: name,
-                                      selection: TextSelection.collapsed(
-                                        offset: name.length,
-                                      ),
-                                    );
-                                    _selectedSuggestion = true;
-                                  }),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
                       ),
                       const SizedBox(height: 24),
                       _step(
@@ -252,19 +213,12 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                             border: OutlineInputBorder(),
                           ),
                           hint: const Text('Select an outcome'),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'Visited',
-                              child: Text('Visited'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Follow-up needed',
-                              child: Text('Follow-up needed'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Shop closed',
-                              child: Text('Shop closed'),
-                            ),
+                          items: [
+                            for (final outcome in visitOutcomes)
+                              DropdownMenuItem(
+                                value: outcome,
+                                child: Text(outcome),
+                              ),
                           ],
                           onChanged: _saving
                               ? null
@@ -295,9 +249,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                       const SizedBox(height: 32),
                       _step(
                         widget.guide?.save,
-                        kIsWeb
-                            ? 'Save in this browser, even offline.'
-                            : 'Save on this phone, even offline.',
+                        'Save $_here, even offline.',
                         ConstrainedBox(
                           constraints: const BoxConstraints(minHeight: 56),
                           child: FilledButton.icon(
@@ -306,9 +258,9 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                             label: Text(
                               _saving
                                   ? 'Saving…'
-                                  : widget.visit == null
-                                  ? 'Save visit'
-                                  : 'Save changes',
+                                  : _editing
+                                  ? 'Save changes'
+                                  : 'Save visit',
                             ),
                           ),
                         ),

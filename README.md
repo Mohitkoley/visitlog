@@ -18,7 +18,7 @@ A first-launch guide explains search, filters and the visit form; use the help b
 
 ## Web and GitHub Pages
 
-Run `flutter run -d chrome` for development. For a release with offline app files, run:
+Before the first web run, and after upgrading `sqflite_common_ffi_web`, run `dart run sqflite_common_ffi_web:setup` to generate `web/sqflite_sw.js` and `web/sqlite3.wasm`. Run `flutter run -d chrome` for development. For a release with offline app files, run:
 
 ```sh
 python3 tool/build_web.py --base-href /REPOSITORY_NAME/
