@@ -29,7 +29,7 @@ class SyncService {
           if (_disposed) break;
           try {
             await gateway.send(visit);
-            await repository.markSynced(visit.id);
+            await repository.markSynced(visit);
             if (!_disposed) await onChange();
           } catch (_) {
             // Keep the visit pending for the next retry.

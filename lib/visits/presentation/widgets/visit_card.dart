@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../../domain/visit.dart';
 
 class VisitCard extends StatelessWidget {
-  const VisitCard({super.key, required this.visit});
+  const VisitCard({super.key, required this.visit, required this.onEdit});
   final Visit visit;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +68,11 @@ class VisitCard extends StatelessWidget {
                         : 'Waiting for demo sync',
                     style: text.labelLarge?.copyWith(color: colors.primary),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Edit visit',
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined),
                 ),
               ],
             ),

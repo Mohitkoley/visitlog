@@ -11,6 +11,17 @@ class SqliteVisitRepository implements VisitRepository {
       client.database.insert('visits', visit.toRow());
 
   @override
+  Future<void> update(Visit visit) async {
+    final count = await client.database.update(
+      'visits',
+      {...visit.toRow(), 'synced': 0},
+      where: 'id = ?',
+      whereArgs: [visit.id],
+    );
+    if (count != 1) throw StateError('Visit no longer exists');
+  }
+
+  @override
   Future<List<Visit>> between(DateTime start, DateTime end) async =>
       (await client.database.query(
         'visits',
@@ -30,12 +41,24 @@ class SqliteVisitRepository implements VisitRepository {
   )).map((row) => row.toVisit()).toList();
 
   @override
-  Future<void> markSynced(String id) async {
+  Future<List<String>> shopNames() async => (await client.database.rawQuery(
+    'SELECT shop FROM visits GROUP BY shop ORDER BY MAX(created_at) DESC',
+  )).map((row) => row['shop'] as String).toList();
+
+  @override
+  Future<void> markSynced(Visit visit) async {
     await client.database.update(
       'visits',
       {'synced': 1},
-      where: 'id = ?',
-      whereArgs: [id],
+      where:
+          'id = ? AND shop = ? AND outcome = ? AND note = ? AND created_at = ?',
+      whereArgs: [
+        visit.id,
+        visit.shop,
+        visit.outcome,
+        visit.note,
+        visit.createdAt.toUtc().millisecondsSinceEpoch,
+      ],
     );
   }
 }

@@ -18,7 +18,7 @@ class LocalApiClient implements ApiClient {
     await client.database.insert(
       'simulated_remote_visits',
       body,
-      conflictAlgorithm: ConflictAlgorithm.ignore,
+      conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 }

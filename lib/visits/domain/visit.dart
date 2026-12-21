@@ -18,9 +18,11 @@ class Visit {
 
 abstract class VisitRepository {
   Future<void> save(Visit visit);
+  Future<void> update(Visit visit);
   Future<List<Visit>> between(DateTime start, DateTime end);
   Future<List<Visit>> pending();
-  Future<void> markSynced(String id);
+  Future<List<String>> shopNames();
+  Future<void> markSynced(Visit visit);
 }
 
 abstract class SyncGateway {

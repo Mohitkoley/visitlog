@@ -131,21 +131,32 @@ class VisitsController extends Notifier<VisitsState>
     if (!fail) unawaited(refreshAndSync());
   }
 
-  Future<void> save(String shop, String outcome, String note) async {
-    final random = Random.secure();
-    final id = List.generate(
-      16,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-    await _repository.save(
-      Visit(
-        id: id,
-        shop: shop.trim(),
-        outcome: outcome,
-        note: note.trim(),
-        createdAt: DateTime.now().toUtc(),
-      ),
+  Future<void> save(
+    String shop,
+    String outcome,
+    String note, {
+    Visit? existing,
+  }) async {
+    var id = existing?.id;
+    if (id == null) {
+      final random = Random.secure();
+      id = List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+    }
+    final visit = Visit(
+      id: id,
+      shop: shop.trim(),
+      outcome: outcome,
+      note: note.trim(),
+      createdAt: existing?.createdAt ?? DateTime.now().toUtc(),
     );
+    if (existing == null) {
+      await _repository.save(visit);
+    } else {
+      await _repository.update(visit);
+    }
     if (!ref.mounted) return;
     await refresh();
     if (ref.mounted) unawaited(refreshAndSync());
