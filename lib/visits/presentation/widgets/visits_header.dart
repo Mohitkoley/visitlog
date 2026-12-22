@@ -10,7 +10,11 @@ class VisitsHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(Icons.phone_android_outlined, size: 20, color: colors.primary),
+        Icon(
+          kIsWeb ? Icons.web : Icons.phone_android_outlined,
+          size: 20,
+          color: colors.primary,
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(

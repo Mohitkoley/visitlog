@@ -14,7 +14,7 @@ flutter run
 
 Select the mobile device if prompted. To check the project, run `flutter analyze` and `flutter test`.
 
-A first-launch guide explains search, filters and the visit form; use the help button to replay it. Completing or skipping the guide saves that preference on the device. Search and filters apply to today's visits. Use the edit icon on a visit to change its shop name, outcome, or note; edits are saved locally and queued for sync. When logging a visit, matching shop names from earlier visits appear as suggestions; tap one to use it, or enter a new name.
+A first-launch guide explains search, filters and the visit form; use the help button to replay it. Completing or skipping the guide saves that preference on the device. Search and filters apply to today's visits. Tap a visit to change its shop name, outcome, or note; edits are saved locally and queued for sync. When logging a visit, your five most recent shops are listed, and typing narrows earlier shops to matching names; tap one to use it, or enter a new name.
 
 ## Web and GitHub Pages
 
@@ -30,7 +30,7 @@ Open the page online first and keep it open until its app files are cached. Late
 
 ## Sync demonstration
 
-Sync copies each visit to a separate table in the same local SQLite database; there is no server or network request. Open **Demo options** in the top-right menu and select **Simulate sync failure** to leave visits pending. Turn it off there or tap **Retry** to retry. The app also retries on launch, resume, after a save, and every 30 seconds while active. Older pending visits are retried too. The demo setting resets when the app restarts.
+Sync copies each visit to a separate table in the same local SQLite database; there is no server or network request. Open **Demo options** in the top-right menu and select **Simulate sync failure** to leave visits pending. Turn it off there or tap **Retry** to retry. The app also retries on launch, resume, after a save, and every 30 seconds while active. Older pending visits are retried too, and the list shows how many are waiting. The demo setting resets when the app restarts.
 
 A synced label means the local demonstration copy succeeded, not that a remote service has received or backed up the visit. On mobile, data persists across app restarts, but uninstalling the app removes its database. Background sync is not supported.
 
@@ -40,4 +40,4 @@ Replace the stub with a real endpoint that upserts visits by their stable ID and
 
 ## Architecture
 
-The visit domain defines the model and storage/sync contracts. `core/database` opens SQLite on mobile and the SQLite web worker in browsers; the visit repository and mapper extensions handle persistence. `core/network` defines the API client contract and routes; the visit sync gateway uses the local API client, which simulates a remote service in SQLite. The `/visits` route and its payload are a demo contract, not a connected HTTP endpoint. A Riverpod `Notifier` manages immutable screen state and lifecycle, and `SyncService` serializes retries. Presentation screens compose smaller widgets, with visit cards built lazily; `VisitGuideManager` owns onboarding and its lifecycle. Riverpod disposes the notifier when it is no longer observed, cancelling its timer and observer and stops starting new sync work; an already accepted visit is still marked synced.
+The visit domain defines the model and storage/sync contracts. `core/database` opens SQLite on mobile and the SQLite web worker in browsers; the visit repository and mapper extensions handle persistence. `LocalApiClient` implements the `SyncGateway` contract and simulates a remote service in SQLite; a real endpoint would replace it there. A Riverpod `Notifier` manages immutable screen state and lifecycle, and `SyncService` serializes retries. Presentation screens compose smaller widgets, with visit cards built lazily; `VisitGuideManager` owns onboarding and its lifecycle. Riverpod disposes the notifier when it is no longer observed, cancelling its timer and observer and stops starting new sync work; an already accepted visit is still marked synced.

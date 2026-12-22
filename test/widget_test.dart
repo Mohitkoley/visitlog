@@ -79,6 +79,11 @@ class DelayedRepository extends MemoryRepository {
   Future<List<Visit>> between(DateTime start, DateTime end) => result.future;
 }
 
+class FailingRepository extends MemoryRepository {
+  @override
+  Future<void> save(Visit visit) async => throw Exception('disk full');
+}
+
 class SavingRepository extends MemoryRepository {
   final finishSave = Completer<void>();
   @override
@@ -160,9 +165,9 @@ void main() {
     expect(find.text('Enter the shop name'), findsOneWidget);
     expect(find.text('Select a visit outcome'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, 'Gupta Store');
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.ensureVisible(find.text('Visited'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Visited').last);
+    await tester.tap(find.text('Visited'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save visit'));
     await tester.tap(find.text('Save visit'));
@@ -230,9 +235,9 @@ void main() {
       ),
     );
     await tester.enterText(find.byType(TextFormField).first, 'Shop');
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.ensureVisible(find.text('Visited'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Visited').last);
+    await tester.tap(find.text('Visited'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save visit'));
     await tester.tap(find.text('Save visit'));
@@ -321,7 +326,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Gupta General Store'), findsNothing);
     expect(find.text('Gupta Mart'), findsOneWidget);
-    await tester.tap(find.widgetWithText(Tab, 'Waiting for sync'));
+    await tester.tap(find.widgetWithText(Tab, 'Waiting'));
     await tester.pumpAndSettle();
     expect(find.text('Gupta Mart'), findsOneWidget);
     expect(find.text('Gupta General Store'), findsNothing);
@@ -443,10 +448,10 @@ void main() {
       expect(find.text('Enter the shop name'), findsOneWidget);
       await tester.ensureVisible(find.byType(TextFormField).first);
       await tester.enterText(find.byType(TextFormField).first, 'New shop');
-      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Follow-up needed').last);
+      await tester.ensureVisible(find.text('Follow-up needed'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Follow-up needed'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save visit'));
       await tester.tap(find.text('Save visit'));
@@ -673,7 +678,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Edit visit'));
+      await tester.tap(find.byTooltip('Edit Old shop'));
       await tester.pumpAndSettle();
       expect(find.text('Edit visit'), findsOneWidget);
       expect(
@@ -695,6 +700,191 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  Future<void> pumpList(
+    WidgetTester tester,
+    VisitRepository repository,
+    SyncGateway gateway,
+  ) async {
+    SharedPreferences.setMockInitialValues({'visit_onboarding_complete': true});
+    tester.view.physicalSize = const Size(1000, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          visitRepositoryProvider.overrideWithValue(repository),
+          syncGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: const MaterialApp(home: VisitsPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Visit visit(String shop, {int daysAgo = 0}) => Visit(
+    id: shop,
+    shop: shop,
+    outcome: 'Visited',
+    note: '',
+    createdAt: DateTime.now().subtract(Duration(days: daysAgo)),
+  );
+
+  testWidgets('retry reports its result and is disabled when nothing waits', (
+    tester,
+  ) async {
+    final repository = MemoryRepository();
+    await repository.save(visit('Today'));
+    await repository.save(visit('Older', daysAgo: 2));
+    final gateway = FakeGateway();
+    await pumpList(tester, repository, gateway);
+    expect(find.text('1 visit today'), findsOneWidget);
+    expect(find.text('1 older waiting for demo sync'), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 visits still waiting for demo sync.'), findsOneWidget);
+    gateway.fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Demo sync complete.'), findsOneWidget);
+    expect(find.text('1 older waiting for demo sync'), findsNothing);
+    expect(
+      tester
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text('Retry'),
+              matching: find.bySubtype<ButtonStyleButton>(),
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('retry waits for a sync that is already running', (tester) async {
+    final repository = MemoryRepository();
+    await repository.save(visit('Today'));
+    final gateway = DelayedGateway();
+    await pumpList(tester, repository, gateway);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Syncing…'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    gateway.finish.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Demo sync complete.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a new visit clears search and filter, and fixes clear errors', (
+    tester,
+  ) async {
+    final repository = MemoryRepository();
+    await repository.save(visit('Sharma Traders'));
+    await pumpList(tester, repository, FakeGateway());
+    await tester.enterText(find.byType(TextField), 'sharma');
+    await tester.tap(find.widgetWithText(Tab, 'Closed'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 visit today'), findsOneWidget);
+    await tester.tap(find.text('Clear search and filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sharma Traders'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'sharma');
+    await tester.tap(find.widgetWithText(Tab, 'Closed'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Log a visit'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save visit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'New Shop');
+    await tester.pumpAndSettle();
+    expect(find.text('Enter the shop name'), findsNothing);
+    await tester.ensureVisible(find.text('Visited'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Visited'));
+    await tester.pumpAndSettle();
+    expect(find.text('Select a visit outcome'), findsNothing);
+    await tester.tap(find.text('Save visit'));
+    await tester.pumpAndSettle();
+    expect(find.text('New Shop'), findsOneWidget);
+    expect(find.text('2 visits today'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a known shop is logged in four taps without typing', (
+    tester,
+  ) async {
+    final repository = MemoryRepository();
+    await repository.save(visit('Gupta Store', daysAgo: 1));
+    await pumpList(tester, repository, FakeGateway());
+    for (final label in [
+      'Log a visit',
+      'Gupta Store',
+      'Visited',
+      'Save visit',
+    ]) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(repository.visits, hasLength(2));
+    expect(repository.visits.last.shop, 'Gupta Store');
+    expect(repository.visits.last.outcome, 'Visited');
+    expect(find.text('Visit saved on this phone.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('save stays above the keyboard and a failed save keeps input', (
+    tester,
+  ) async {
+    await pumpList(tester, FailingRepository(), FakeGateway());
+    tester.view.physicalSize = const Size(375, 667);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Log a visit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).first, 'My shop');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Note (optional)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Visit outcome').hitTestable(), findsNothing);
+    await tester.tap(find.text('Save visit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Visited').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Visited'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(FilledButton)).bottom, lessThan(367));
+    await tester.tap(find.text('Save visit'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not save on this phone. Please try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('My shop'), findsOneWidget);
+    expect(find.text('Save visit').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('tapping a card edits it and discarding names the changes', (
+    tester,
+  ) async {
+    final repository = MemoryRepository();
+    await repository.save(visit('Gupta Store'));
+    await pumpList(tester, repository, FakeGateway());
+    await tester.tap(find.text('Gupta Store'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField).last, 'changed');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard changes?'), findsOneWidget);
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(repository.visits.single.note, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   test(
     'editing during sync keeps the new version pending until it is sent',
@@ -727,6 +917,24 @@ void main() {
       await service.sync();
       expect(gateway.calls, 2);
       expect(repository.visits.single.synced, isTrue);
+    },
+  );
+
+  test(
+    'a sync pass refreshes the list once, only if something synced',
+    () async {
+      final repository = MemoryRepository();
+      await repository.save(visit('One'));
+      await repository.save(visit('Two'));
+      final gateway = FakeGateway();
+      var changes = 0;
+      final service = SyncService(repository, gateway, () async => changes++);
+      await service.sync();
+      expect(changes, 0);
+      gateway.fail = false;
+      await service.sync();
+      expect(changes, 1);
+      expect(await repository.pending(), isEmpty);
     },
   );
 

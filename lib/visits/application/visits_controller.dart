@@ -5,10 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/database/database_client.dart';
-import '../../core/network/api_client.dart';
 import '../data/repositories/sqlite_visit_repository.dart';
 import '../data/services/local_api_client.dart';
-import '../data/services/visit_sync_gateway.dart';
 import '../domain/visit.dart';
 import 'sync_service.dart';
 
@@ -18,14 +16,8 @@ final databaseProvider = Provider<DatabaseClient>(
 final visitRepositoryProvider = Provider<VisitRepository>(
   (ref) => SqliteVisitRepository(ref.watch(databaseProvider)),
 );
-final localApiClientProvider = Provider<LocalApiClient>(
-  (ref) => LocalApiClient(ref.watch(databaseProvider)),
-);
-final apiClientProvider = Provider<ApiClient>(
-  (ref) => ref.watch(localApiClientProvider),
-);
 final syncGatewayProvider = Provider<SyncGateway>(
-  (ref) => VisitSyncGateway(ref.watch(apiClientProvider)),
+  (ref) => LocalApiClient(ref.watch(databaseProvider)),
 );
 final visitsProvider =
     NotifierProvider.autoDispose<VisitsController, VisitsState>(
@@ -38,11 +30,32 @@ class VisitsState {
     this.error,
     this.loading = true,
     this.demoFailure = false,
+    this.olderPending = 0,
   });
   final List<Visit> visits;
   final String? error;
   final bool loading;
   final bool demoFailure;
+
+  /// Unsynced visits from before today, which the list does not show.
+  final int olderPending;
+
+  /// Clears [error] unless one is passed; other omitted fields are kept.
+  VisitsState copyWith({
+    List<Visit>? visits,
+    String? error,
+    bool? loading,
+    bool? demoFailure,
+    int? olderPending,
+  }) => VisitsState(
+    visits: visits ?? this.visits,
+    error: error,
+    loading: loading ?? this.loading,
+    demoFailure: demoFailure ?? this.demoFailure,
+    olderPending: olderPending ?? this.olderPending,
+  );
+
+  int get waiting => olderPending + visits.where((v) => !v.synced).length;
 }
 
 class VisitsController extends Notifier<VisitsState>
@@ -57,10 +70,7 @@ class VisitsController extends Notifier<VisitsState>
   VisitsState build() {
     _repository = ref.watch(visitRepositoryProvider);
     final gateway = ref.watch(syncGatewayProvider);
-    _demoClient =
-        gateway is VisitSyncGateway && gateway.client is LocalApiClient
-        ? gateway.client as LocalApiClient
-        : null;
+    _demoClient = gateway is LocalApiClient ? gateway : null;
     _syncService = SyncService(_repository, gateway, refresh);
     WidgetsBinding.instance.addObserver(this);
     final timer = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -87,17 +97,16 @@ class VisitsController extends Notifier<VisitsState>
         start,
         DateTime(now.year, now.month, now.day + 1),
       );
+      final pending = await _repository.pending();
       if (!ref.mounted || version != _refreshVersion) return;
-      state = VisitsState(
+      state = state.copyWith(
         visits: List.unmodifiable(result),
-        demoFailure: state.demoFailure,
+        olderPending: pending.where((v) => v.createdAt.isBefore(start)).length,
         loading: false,
       );
     } catch (_) {
       if (!ref.mounted || version != _refreshVersion) return;
-      state = VisitsState(
-        visits: state.visits,
-        demoFailure: state.demoFailure,
+      state = state.copyWith(
         loading: false,
         error: 'Could not load visits. Please try again.',
       );
@@ -111,9 +120,7 @@ class VisitsController extends Notifier<VisitsState>
       await _syncService.sync();
     } catch (_) {
       if (!ref.mounted) return;
-      state = VisitsState(
-        visits: state.visits,
-        demoFailure: state.demoFailure,
+      state = state.copyWith(
         loading: false,
         error: 'Could not check pending visits. Please try again.',
       );
@@ -122,12 +129,7 @@ class VisitsController extends Notifier<VisitsState>
 
   void setDemoFailure(bool fail) {
     _demoClient?.fail = fail;
-    state = VisitsState(
-      visits: state.visits,
-      error: state.error,
-      loading: state.loading,
-      demoFailure: fail,
-    );
+    state = state.copyWith(demoFailure: fail, error: state.error);
     if (!fail) unawaited(refreshAndSync());
   }
 

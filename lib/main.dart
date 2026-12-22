@@ -40,20 +40,33 @@ class VisitLogApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'VisitLog',
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF146B5C)),
-      scaffoldBackgroundColor: const Color(0xFFF7F8F4),
-      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFFF7F8F4)),
-      cardTheme: CardThemeData(
-        color: Colors.white,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFE0E5DE)),
+    theme: _theme(Brightness.light),
+    darkTheme: _theme(Brightness.dark),
+    home: const VisitsPage(),
+  );
+}
+
+ThemeData _theme(Brightness brightness) {
+  final light = brightness == Brightness.light;
+  final colors = ColorScheme.fromSeed(
+    seedColor: const Color(0xFF146B5C),
+    brightness: brightness,
+  );
+  final background = light ? const Color(0xFFF7F8F4) : colors.surface;
+  return ThemeData(
+    colorScheme: colors,
+    scaffoldBackgroundColor: background,
+    appBarTheme: AppBarTheme(backgroundColor: background),
+    cardTheme: CardThemeData(
+      color: light ? Colors.white : colors.surfaceContainer,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: light ? const Color(0xFFE0E5DE) : colors.outlineVariant,
         ),
       ),
-      useMaterial3: true,
     ),
-    home: const VisitsPage(),
+    useMaterial3: true,
   );
 }

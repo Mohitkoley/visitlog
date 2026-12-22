@@ -21,12 +21,13 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
   final _scroll = ScrollController();
   late final _tabs = TabController(length: 4, vsync: this);
   String _filter = 'All';
+  bool _retrying = false;
   late final VisitGuideManager _guideManager;
 
   @override
   void initState() {
     super.initState();
-    _guideManager = VisitGuideManager(context, _scroll);
+    _guideManager = VisitGuideManager(context, _scroll, _visitSaved);
   }
 
   @override
@@ -43,22 +44,55 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
       context,
       MaterialPageRoute(builder: (_) => VisitFormPage(visit: visit)),
     );
-    if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (saved == true && mounted) _visitSaved(visit);
+  }
+
+  void _visitSaved([Visit? visit]) {
+    // A new visit must not be hidden by an earlier search or filter.
+    if (visit == null) _clearFilters();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          visit == null
+              ? (kIsWeb
+                    ? 'Visit saved in this browser.'
+                    : 'Visit saved on this phone.')
+              : (kIsWeb
+                    ? 'Changes saved in this browser.'
+                    : 'Changes saved on this phone.'),
+        ),
+      ),
+    );
+  }
+
+  void _clearFilters() => setState(() {
+    _search.clear();
+    _filter = 'All';
+    _tabs.index = 0;
+  });
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    await ref.read(visitsProvider.notifier).refreshAndSync();
+    if (!mounted) return;
+    setState(() => _retrying = false);
+    final state = ref.read(visitsProvider);
+    if (state.error != null) return; // Already shown above the list.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
         SnackBar(
           content: Text(
-            visit == null
-                ? (kIsWeb
-                      ? 'Visit saved in this browser.'
-                      : 'Visit saved on this phone.')
-                : (kIsWeb
-                      ? 'Changes saved in this browser.'
-                      : 'Changes saved on this phone.'),
+            state.waiting == 0
+                ? 'Demo sync complete.'
+                : '${_visitCount(state.waiting)} still waiting for demo sync.',
           ),
         ),
       );
-    }
   }
+
+  static String _visitCount(int count) =>
+      count == 1 ? '1 visit' : '$count visits';
 
   @override
   Widget build(BuildContext context) {
@@ -77,6 +111,14 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
       };
       return matchesSearch && matchesFilter;
     }).toList();
+    final total = visitState.visits.length;
+    final countLabel = visitState.loading
+        ? 'Loading visits…'
+        : total == 0 && visitState.error != null
+        ? 'Visits not loaded'
+        : query.isNotEmpty || _filter != 'All'
+        ? '${visibleVisits.length} of ${_visitCount(total)} today'
+        : '${_visitCount(total)} today';
     return Scaffold(
       appBar: AppBar(
         title: const Text('Today’s visits'),
@@ -124,21 +166,38 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                '${visitState.visits.length} visits today',
-                                style: text.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.onSurfaceVariant,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    countLabel,
+                                    style: text.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (visitState.olderPending > 0)
+                                    Text(
+                                      '${visitState.olderPending} older waiting for demo sync',
+                                      style: text.bodyMedium?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
                             _guideManager.guide.step(
                               _guideManager.guide.retry,
                               'Retry demo sync.',
                               TextButton.icon(
-                                onPressed: controller.refreshAndSync,
+                                onPressed:
+                                    _retrying ||
+                                        (visitState.waiting == 0 &&
+                                            visitState.error == null)
+                                    ? null
+                                    : _retry,
                                 icon: const Icon(Icons.sync),
-                                label: const Text('Retry'),
+                                label: Text(_retrying ? 'Syncing…' : 'Retry'),
                               ),
                             ),
                           ],
@@ -188,17 +247,20 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
                               Tab(text: 'All'),
                               Tab(text: 'Follow-up'),
                               Tab(text: 'Closed'),
-                              Tab(text: 'Waiting for sync'),
+                              Tab(text: 'Waiting'),
                             ],
                           ),
                         ),
                         if (visitState.demoFailure)
-                          Text(
-                            kIsWeb
-                                ? 'Demo sync failure is on. Visits stay in this browser.'
-                                : 'Demo sync failure is on. Visits stay on this phone.',
-                            style: text.bodyMedium?.copyWith(
-                              color: colors.error,
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Text(
+                              kIsWeb
+                                  ? 'Demo sync failure is on. Visits stay in this browser.'
+                                  : 'Demo sync failure is on. Visits stay on this phone.',
+                              style: text.bodyMedium?.copyWith(
+                                color: colors.error,
+                              ),
                             ),
                           ),
                         if (visitState.error != null)
@@ -244,6 +306,13 @@ class _VisitsPageState extends ConsumerState<VisitsPage>
                                     color: colors.onSurfaceVariant,
                                   ),
                                 ),
+                                if (visitState.visits.isNotEmpty)
+                                  TextButton(
+                                    onPressed: _clearFilters,
+                                    child: const Text(
+                                      'Clear search and filters',
+                                    ),
+                                  ),
                               ],
                             ),
                           ),

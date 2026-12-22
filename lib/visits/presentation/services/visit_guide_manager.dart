@@ -10,6 +10,7 @@ import '../widgets/visit_guide.dart';
 class VisitGuideManager {
   final BuildContext context;
   final ScrollController _scroll;
+  final VoidCallback _onVisitSaved;
   final guide = VisitGuide();
   bool _guidingList = false;
   bool _guidingForm = false;
@@ -18,7 +19,7 @@ class VisitGuideManager {
   static const _onboardingKey = 'visit_onboarding_complete';
   bool get _mounted => !_disposed && context.mounted;
 
-  VisitGuideManager(this.context, this._scroll) {
+  VisitGuideManager(this.context, this._scroll, this._onVisitSaved) {
     _showcase = ShowcaseView.register(
       semanticEnable: true,
       disableMovingAnimation: true,
@@ -104,7 +105,7 @@ class VisitGuideManager {
     }
 
     route.animation?.addStatusListener(onAnimation);
-    await result;
+    final saved = await result;
     route.animation?.removeStatusListener(onAnimation);
     if (_mounted && _guidingForm) {
       if (_showcase.isShowcaseRunning) {
@@ -113,6 +114,7 @@ class VisitGuideManager {
         _completeOnboarding();
       }
     }
+    if (saved == true && _mounted) _onVisitSaved();
   }
 
   void _completeOnboarding() {

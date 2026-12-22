@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../application/visits_controller.dart';
 import '../domain/visit.dart';
+import 'widgets/outcome_field.dart';
 import 'widgets/shop_suggestions.dart';
 import 'widgets/visit_guide.dart';
 
@@ -55,7 +56,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
     final discard = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Discard this visit?'),
+        title: Text(_editing ? 'Discard changes?' : 'Discard this visit?'),
         content: const Text('Your changes have not been saved $_here.'),
         actions: [
           TextButton(
@@ -81,7 +82,13 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate() || _saving) return;
+    if (_saving) return;
+    final invalid = _form.currentState!.validateGranularly();
+    if (invalid.isNotEmpty) {
+      // Save is always on screen, but the field to fix may be scrolled away.
+      Scrollable.ensureVisible(invalid.first.context, alignment: 0.1);
+      return;
+    }
     if (_editing && !_hasChanges) {
       Navigator.pop(context);
       return;
@@ -105,13 +112,16 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
     }
   }
 
-  void _selectSuggestion(String name) => setState(() {
-    _shop.value = TextEditingValue(
-      text: name,
-      selection: TextSelection.collapsed(offset: name.length),
-    );
-    _selectedSuggestion = true;
-  });
+  void _selectSuggestion(String name) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _shop.value = TextEditingValue(
+        text: name,
+        selection: TextSelection.collapsed(offset: name.length),
+      );
+      _selectedSuggestion = true;
+    });
+  }
 
   Widget _step(
     GlobalKey? key,
@@ -128,6 +138,29 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
     ref.watch(visitsProvider);
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final media = MediaQuery.of(context);
+    // On a very short screen, such as landscape with the keyboard open, a
+    // pinned button would leave no room for the fields.
+    final pinSave = media.size.height - media.viewInsets.bottom >= 300;
+    final saveButton = _step(
+      widget.guide?.save,
+      'Save $_here, even offline.',
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: FilledButton.icon(
+          onPressed: _saving ? null : _save,
+          icon: const Icon(Icons.check),
+          label: Text(
+            _saving
+                ? 'Saving…'
+                : _editing
+                ? 'Save changes'
+                : 'Save visit',
+          ),
+        ),
+      ),
+      above: true,
+    );
     return PopScope(
       canPop: !_saving && !_hasChanges,
       onPopInvokedWithResult: (didPop, result) {
@@ -142,6 +175,27 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
           ),
           title: Text(_editing ? 'Edit visit' : 'Log a visit'),
         ),
+        bottomNavigationBar: pinSave
+            ? Padding(
+                padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+                child: SafeArea(
+                  top: false,
+                  child: Align(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 600),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: saveButton,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            : null,
         body: SafeArea(
           child: Align(
             alignment: Alignment.topCenter,
@@ -149,6 +203,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
               constraints: const BoxConstraints(maxWidth: 600),
               child: Form(
                 key: _form,
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                   child: Column(
@@ -204,27 +259,11 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                       _step(
                         widget.guide?.outcome,
                         'Choose the visit outcome.',
-                        DropdownButtonFormField<String>(
-                          isExpanded: true,
-                          itemHeight: null,
+                        OutcomeField(
                           initialValue: _outcome,
-                          decoration: const InputDecoration(
-                            labelText: 'Visit outcome',
-                            border: OutlineInputBorder(),
-                          ),
-                          hint: const Text('Select an outcome'),
-                          items: [
-                            for (final outcome in visitOutcomes)
-                              DropdownMenuItem(
-                                value: outcome,
-                                child: Text(outcome),
-                              ),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (value) => setState(() => _outcome = value),
-                          validator: (value) =>
-                              value == null ? 'Select a visit outcome' : null,
+                          enabled: !_saving,
+                          onChanged: (value) =>
+                              setState(() => _outcome = value),
                         ),
                       ),
                       const SizedBox(height: 24),
@@ -246,26 +285,7 @@ class _VisitFormPageState extends ConsumerState<VisitFormPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 32),
-                      _step(
-                        widget.guide?.save,
-                        'Save $_here, even offline.',
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(minHeight: 56),
-                          child: FilledButton.icon(
-                            onPressed: _saving ? null : _save,
-                            icon: const Icon(Icons.check),
-                            label: Text(
-                              _saving
-                                  ? 'Saving…'
-                                  : _editing
-                                  ? 'Save changes'
-                                  : 'Save visit',
-                            ),
-                          ),
-                        ),
-                        above: true,
-                      ),
+                      if (!pinSave) ...[const SizedBox(height: 32), saveButton],
                     ],
                   ),
                 ),

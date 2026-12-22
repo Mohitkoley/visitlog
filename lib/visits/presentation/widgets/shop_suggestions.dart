@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 /// Up to five earlier shop names that contain [query], ignoring case and duplicates.
+/// An empty [query] gives the most recent shops, as [names] is newest first.
 class ShopSuggestions extends StatelessWidget {
   const ShopSuggestions({
     super.key,
@@ -16,7 +17,6 @@ class ShopSuggestions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final search = query.trim().toLowerCase();
-    if (search.isEmpty) return const SizedBox.shrink();
     final seen = <String>{};
     final matches = names
         .where((name) {
@@ -31,7 +31,7 @@ class ShopSuggestions extends StatelessWidget {
       children: [
         const SizedBox(height: 8),
         Text(
-          'Previously visited shops',
+          search.isEmpty ? 'Recent shops' : 'Previously visited shops',
           style: Theme.of(context).textTheme.labelLarge,
         ),
         for (final name in matches)

@@ -6,6 +6,7 @@ class SyncService {
   final SyncGateway gateway;
   final Future<void> Function() onChange;
   bool _running = false;
+  Future<void> _current = Future.value();
   bool _again = false;
   bool _disposed = false;
 
@@ -14,27 +15,34 @@ class SyncService {
     _again = false;
   }
 
-  Future<void> sync() async {
-    if (_disposed) return;
+  /// Completes when all requested passes finish, including one already running.
+  Future<void> sync() {
+    if (_disposed) return Future.value();
     if (_running) {
       _again = true;
-      return;
+      return _current;
     }
     _running = true;
+    return _current = _drain();
+  }
+
+  Future<void> _drain() async {
     try {
       do {
         _again = false;
+        var changed = false;
         final visits = await repository.pending();
         for (final visit in visits) {
           if (_disposed) break;
           try {
             await gateway.send(visit);
             await repository.markSynced(visit);
-            if (!_disposed) await onChange();
+            changed = true;
           } catch (_) {
             // Keep the visit pending for the next retry.
           }
         }
+        if (changed && !_disposed) await onChange();
       } while (_again && !_disposed);
     } finally {
       _running = false;
